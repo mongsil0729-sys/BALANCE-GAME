@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>오늘의 밸런스</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root { --a-color: #1D9E75; --b-color: #378ADD; }
+        body { font-family: sans-serif; display: flex; justify-content: center; background: #fff; margin: 0; padding: 20px; }
+        #app { width: 100%; max-width: 480px; }
+        .badge { background: #E1F5EE; color: #0F6E56; display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: bold; margin-bottom: 12px; }
+        h1 { font-size: 20px; font-weight: bold; margin-bottom: 24px; }
+        .cards { display: flex; gap: 12px; margin-bottom: 24px; }
+        button { flex: 1; border: 1.5px solid #e0e0e0; border-radius: 12px; padding: 24px 16px; background: #fff; cursor: pointer; text-align: left; position: relative; transition: border-color 0.2s; }
+        button.selected { border-width: 2px; }
+        #btnA.selected { border-color: var(--a-color); }
+        #btnB.selected { border-color: var(--b-color); }
+        .badge-selected { position: absolute; top: 8px; right: 8px; background: #333; color: #fff; font-size: 10px; padding: 2px 6px; border-radius: 4px; }
+        .emoji { font-size: 28px; margin-bottom: 8px; }
+        .label { font-weight: bold; margin-bottom: 4px; }
+        .desc { font-size: 12px; color: #888; }
+        .results { background: #f8f8f8; border-radius: 12px; padding: 20px; }
+        .stats { display: flex; justify-content: space-between; margin-bottom: 8px; font-weight: bold; }
+        .bar-container { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin-bottom: 16px; }
+        .bar-a { background: var(--a-color); transition: width 0.5s; }
+        .bar-b { background: var(--b-color); transition: width 0.5s; }
+        .refresh { text-align: right; cursor: pointer; color: #888; }
+        @keyframes flash { 0% { background: #d4f5e9; } 100% { background: #f8f8f8; } }
+        .flash { animation: flash 0.5s; }
+        #status { font-size: 12px; margin-bottom: 10px; }
+        .dot { height: 8px; width: 8px; border-radius: 50%; display: inline-block; margin-right: 5px; }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div id="status"><span class="dot" style="background: orange;"></span>연결 중...</div>
+        <div class="badge">밸런스 게임</div>
+        <h1>치킨 🍗 vs 피자 🍕, 당신의 선택은?</h1>
+        <div class="cards">
+            <button id="btnA" onclick="vote('A')">
+                <div class="emoji">🍗</div>
+                <div class="label">치킨</div>
+                <div class="desc">바삭한 튀김옷의 유혹</div>
+            </button>
+            <button id="btnB" onclick="vote('B')">
+                <div class="emoji">🍕</div>
+                <div class="label">피자</div>
+                <div class="desc">치즈가 늘어나는 행복</div>
+            </button>
+        </div>
+        <div id="results" class="results">
+            <div class="stats">
+                <span id="countA">0</span>
+                <span id="total">0</span>
+                <span id="countB">0</span>
+            </div>
+            <div class="bar-container">
+                <div id="barA" class="bar-a" style="width: 50%;"></div>
+                <div id="barB" class="bar-b" style="width: 50%;"></div>
+            </div>
+            <div class="refresh" onclick="fetchVotes()">↻ 새로고침</div>
+        </div>
+    </div>
+    <script>
+        var SUPABASE_URL = "https://ehkkycfpxguxkvofexww.supabase.co";
+        var SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVoa2t5Y2ZweGd1eGt2b2ZleHd3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU2MzY3ODksImV4cCI6MjA5MTIxMjc4OX0.97a4YWRqN90bgAvISThwg5Ohe799662O2dB4B5CSCPo";
+        var TABLE_NAME = "votes";
+        var QUESTION_ID = "chicken-vs-pizza";
+        var supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        var votesA = 0, votesB = 0, selected = null;
+
+        function setStatus(type) {
+            var el = document.getElementById("status");
+            if (type === "connected") el.innerHTML = '<span class="dot" style="background: green; animation: flash 1s infinite;"></span>실시간 연결됨';
+            else if (type === "saved") el.innerHTML = '<span class="dot" style="background: green;"></span>저장됨 ✓';
+            else if (type === "error") el.innerHTML = '<span class="dot" style="background: red;"></span>에러';
+            else el.innerHTML = '<span class="dot" style="background: orange;"></span>연결 중...';
+        }
+
+        function updateUI() {
+            var total = votesA + votesB;
+            document.getElementById("countA").innerText = votesA + "표";
+            document.getElementById("countB").innerText = votesB + "표";
+            document.getElementById("total").innerText = "전체 " + total + "표";
+            document.getElementById("barA").style.width = (total === 0 ? 50 : (votesA / total * 100)) + "%";
+            document.getElementById("barB").style.width = (total === 0 ? 50 : (votesB / total * 100)) + "%";
+            document.getElementById("btnA").className = selected === "A" ? "selected" : "";
+            document.getElementById("btnB").className = selected === "B" ? "selected" : "";
+            
+            var res = document.getElementById("results");
+            res.classList.remove("flash");
+            void res.offsetWidth;
+            res.classList.add("flash");
+        }
+
+        async function fetchVotes() {
+            var { data, error } = await supabase.from(TABLE_NAME).select("option").eq("question_id", QUESTION_ID);
+            if (error) { setStatus("error"); return; }
+            votesA = data.filter(function(v) { return v.option === "A"; }).length;
+            votesB = data.filter(function(v) { return v.option === "B"; }).length;
+            updateUI();
+        }
+
+        async function vote(choice) {
+            if (selected) return;
+            selected = choice;
+            var { error } = await supabase.from(TABLE_NAME).insert({ question_id: QUESTION_ID, option: choice });
+            if (error) { setStatus("error"); return; }
+            setStatus("saved");
+            fetchVotes();
+        }
+
+        supabase.channel("any").on("postgres_changes", { event: "INSERT", schema: "public", table: TABLE_NAME }, function() {
+            fetchVotes();
+        }).subscribe(function(status) {
+            if (status === "SUBSCRIBED") setStatus("connected");
+            else setStatus("error");
+        });
+
+        fetchVotes();
+    </script>
+</body>
+</html>
+
